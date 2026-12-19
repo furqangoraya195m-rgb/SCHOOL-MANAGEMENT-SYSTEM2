@@ -1,5 +1,87 @@
-const CACHE="school-sms-v1";
-const CORE=["./","./index.html","./style.css","./app.js","./database/db.js","./js/ui.js","./js/dashboard.js","./js/teachers.js","./js/students.js","./js/academics.js","./js/attendance.js","./js/exams.js","./js/reports.js","./manifest.json"];
-self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE))));
-self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k))))));
-self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;e.respondWith(caches.match(e.request).then(cached=>cached||fetch(e.request).then(res=>{const copy=res.clone();caches.open(CACHE).then(c=>c.put(e.request,copy));return res;}).catch(()=>caches.match("./index.html"))));});
+
+const CACHE = "school-sms-v2";
+
+const CORE = [
+  "./",
+  "./index.html",
+  "./style.css",
+  "./app.js",
+  "./sw-register.js",
+  "./database/db.js",
+  "./js/ui.js",
+  "./js/dashboard.js",
+  "./js/teachers.js",
+  "./js/students.js",
+  "./js/academics.js",
+  "./js/attendance.js",
+  "./js/exams.js",
+  "./js/reports.js",
+  "./manifest.json"
+];
+
+self.addEventListener("install", event => {
+  event.waitUntil(
+    caches.open(CACHE).then(async cache => {
+      await Promise.all(
+        CORE.map(async url => {
+          try {
+            const response = await fetch(url, { cache: "reload" });
+            if (response.ok) {
+              await cache.put(url, response);
+            }
+          } catch (error) {
+            console.warn("Cache file failed:", url);
+          }
+        })
+      );
+    })
+  );
+
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", event => {
+  event.waitUntil(
+    caches.keys().then(keys =>
+      Promise.all(
+        keys
+          .filter(key => key.startsWith("school-sms-") && key !== CACHE)
+          .map(key => caches.delete(key))
+      )
+    )
+  );
+
+  self.clients.claim();
+});
+
+self.addEventListener("fetch", event => {
+  if (event.request.method !== "GET") return;
+
+  event.respondWith(
+    caches.match(event.request).then(async cached => {
+      if (cached) return cached;
+
+      try {
+        const response = await fetch(event.request);
+
+        if (response.ok && new URL(event.request.url).origin === self.location.origin) {
+          const copy = response.clone();
+          caches.open(CACHE).then(cache =>
+            cache.put(event.request, copy)
+          );
+        }
+
+        return response;
+      } catch (error) {
+        if (event.request.mode === "navigate") {
+          return caches.match("./index.html");
+        }
+
+        return new Response("Offline: File not available", {
+          status: 503,
+          headers: { "Content-Type": "text/plain" }
+        });
+      }
+    })
+  );
+});
